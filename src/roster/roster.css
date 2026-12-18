@@ -1,0 +1,71 @@
+.roster {
+  color: var(--text, #222431);
+}
+
+.roster h2, .roster h3, .roster h4 {
+  margin: 0 0 .75rem;
+}
+
+.roster .roster-panel {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #d5d9e2);
+  border-radius: var(--radius, .75rem);
+  margin: .85rem 0;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+}
+
+.roster form, .roster fieldset, .roster label {
+  display: grid;
+  gap: .45rem;
+}
+
+.roster form {
+  margin: .75rem 0 0;
+}
+
+.roster fieldset label {
+  display: flex;
+  align-items: baseline;
+}
+
+.roster button, .roster input {
+  font: inherit;
+  color: inherit;
+}
+
+.roster button {
+  justify-self: start;
+  border-radius: var(--radius, .55rem);
+  border: 1px solid var(--accent, #454b9d);
+  background: var(--surface, #fff);
+  padding: .35rem .7rem;
+  margin: .2rem .3rem .2rem 0;
+  cursor: pointer;
+}
+
+.roster button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
+.roster button:focus-visible, .roster input:focus-visible {
+  outline: 2px solid var(--accent, #454b9d);
+  outline-offset: 3px;
+}
+
+.roster .roster-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: .55rem;
+}
+
+.roster .roster-list span {
+  display: inline-block;
+  margin: 0 .65rem;
+}
+
+.roster .roster-notice[data-error="true"] {
+  border-inline-start: .2rem solid #a32d3b;
+  padding-inline-start: .65rem;
+}
