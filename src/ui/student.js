@@ -130,7 +130,7 @@ export function mountStudent(root, { loadProgress }, { home = './index.html', te
         el('div', { class: 'progress-grid' },
           el('span', { class: 'progress-team' }, row.teamName ?? 'Без команды'), trigger,
           figures.map(([label, points], index) => el('span', { class: index === 3 ? 'sum' : '' },
-            el('small', { class: 'mobile-label' }, label), String(points))),
+            el('small', { class: 'mobile-label' }, label), el('span', { class: 'point-value' }, String(points)))),
           badge(row.status, row.tone)), detail);
     });
     data.replaceChildren(el('div', { class: 'progress-head progress-grid', 'aria-hidden': 'true' },

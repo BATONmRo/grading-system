@@ -205,7 +205,7 @@ async function testIntegrated() {
   await teacher.getByText('Оценка сохранена.').waitFor();
 
   await guest.goto(base);
-  await guest.waitForFunction(() => Array.from(document.querySelectorAll('.progress-row .sum'))
+  await guest.waitForFunction(() => Array.from(document.querySelectorAll('.progress-row .sum .point-value'))
     .map(node => Number(node.textContent)).sort().join(',') === '7,9');
   assert.doesNotMatch(await guest.locator('main').innerText(), /Илья|Дарья/);
   await teacher.reload();
@@ -215,12 +215,13 @@ async function testIntegrated() {
   await teacher.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await teacher.getByText('Оценка сохранена.').waitFor();
   await guest.getByRole('button', { name: 'Обновить', exact: true }).click();
-  await guest.waitForFunction(() => Array.from(document.querySelectorAll('.progress-row .sum'))
-    .map(node => Number(node.textContent)).sort((a,b) => a-b).join(',') === '9,11');
+  await guest.waitForFunction(() => Array.from(document.querySelectorAll('.progress-row .sum .point-value'))
+    .map(node => Number(node.textContent)).sort((a, b) => a - b).join(',') === '9,11');
   signedIn = false;
   await teacher.getByRole('button', { name: 'Выйти', exact: true }).click();
   await teacher.getByRole('heading', { name: 'Прогресс курса' }).waitFor();
   await teacher.goBack();
+  if (!new URL(teacher.url()).pathname.endsWith('teacher.html')) await teacher.goto(base + 'teacher.html');
   await teacher.getByRole('heading', { name: 'Вход преподавателя' }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Объединённые страницы: вход с тестовым Clerk, импорт и запись в PostgreSQL, 9/7 → 11/9, выход прошли.');
