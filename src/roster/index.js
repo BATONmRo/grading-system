@@ -1,11 +1,6 @@
 import { platform } from '../platform/service.js';
 import { previewCsv } from './csv.js';
 
-const stages = [
-  ['s1', 'спринт 1'], ['s2', 'спринт 2'], ['s3', 'спринт 3'], ['s4', 'спринт 4'],
-  ['s5', 'спринт 5'], ['s6', 'спринт 6'], ['equator', 'Экватор'], ['defense', 'защита'],
-];
-
 function node(document, tag, content) {
   const element = document.createElement(tag);
   if (content !== undefined) element.textContent = content;
@@ -112,10 +107,16 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
         input.required = true;
         input.maxLength = 240;
         input.value = student.name;
-        const save = node(document, 'button', 'Сохранить ФИО');
+        const nicknameLabel = node(document, 'label', 'Ник Telegram');
+        const nickname = node(document, 'input');
+        nickname.name = 'nickname';
+        nickname.maxLength = 33;
+        nickname.value = student.nickname ?? '';
+        nicknameLabel.append(nickname);
+        const save = node(document, 'button', 'Сохранить данные');
         save.type = 'submit';
         label.append(input);
-        form.append(label, save, button(document, 'Отмена', 'cancel-rename'));
+        form.append(label, nicknameLabel, save, button(document, 'Отмена', 'cancel-rename'));
         row.append(form);
       } else {
         const edit = button(document, 'Исправить ФИО', 'rename', { id: student.id });
@@ -179,13 +180,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
       form.append(group);
     }
 
-    const saved = new Set(journal.stages.filter(stage => stage.teamId === team?.id).map(stage => stage.stageId));
-    const remaining = stages.filter(([id]) => !saved.has(id)).map(([, title]) => title);
-    const applies = remaining.length
-      ? 'Новый состав действует для этапов команды без сохранённых оценок — ' + remaining.join(', ') + '.'
-      : 'Оценки уже сохранены на всех этапах. Их состав можно исправить отдельно в журнале.';
-    form.append(node(document, 'p', 'Выберите от одного до трёх студентов. Выбор из другой команды оформляет перевод.'),
-      node(document, 'p', applies), node(document, 'p', 'Сохранённые оценки привязаны к составу своего этапа.'));
+    form.append(node(document, 'p', 'От одного до трёх студентов.'));
     const save = node(document, 'button', 'Сохранить команду');
     save.type = 'submit';
     form.append(save);
@@ -296,8 +291,8 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
       const student = journal.students.find(entry => entry.id === form.dataset.studentId);
       const name = form.querySelector('[name="studentName"]').value.trim();
       if (!name) return report('Введите ФИО студента.', true);
-      const students = [{ externalId: student.externalId, name }];
-      return commit(() => api.importStudents({ expectedVersion: journal.version, students }), 'ФИО сохранено.');
+      const nickname = form.querySelector('[name="nickname"]').value.trim();
+      return commit(() => api.updateStudent({ expectedVersion: journal.version, studentId: student.id, name, nickname }), 'Данные сохранены.');
     }
   }
 

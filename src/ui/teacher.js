@@ -2,14 +2,15 @@ import { stageProgress, teamPoints } from '../grading/results.js';
 import { badge, button, confirmAction, element as el, feedback, footer, masthead } from './dom.js';
 import { makeStage, mountEditor, savedStage, stageBatch, teamsForStage } from './editor.js';
 import { renderRegister } from './register.js';
+import { mountAttendance } from './attendance.js';
 
 const TABS = [
-  ['journal', 'Журнал'], ['roster', 'Студенты и команды'], ['register', 'Ведомость'],
+  ['register', 'Оценки'], ['roster', 'Студенты и команды'], ['attendance', 'QR занятия'],
 ];
 const ACCESS_ERRORS = ['UNAUTHORIZED', 'FORBIDDEN'];
 
 export function mountTeacher(root, api, { home = './index.html' } = {}) {
-  let tab = 'journal';
+  let tab = 'register';
   let journal;
   let editor;
   let stopRoster;
@@ -31,10 +32,11 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
 
   const pane = el('div', { class: 'teacher-pane' });
   const global = feedback();
-  const title = el('h1', {}, 'Кабинет преподавателя');
+  const title = el('h1', {}, 'Админка');
   let tabBar;
 
   function resetView() {
+    editor?.destroy?.();
     stopRoster?.();
     stopRoster = undefined;
     pane.replaceChildren();
@@ -100,7 +102,7 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
       const { role } = await api.getSession();
       if (epoch !== sessionEpoch) return;
       if (role === 'guest') {
-        authScreen('Вход преподавателя', 'Войдите с почтой и паролем, чтобы оценивать команды.',
+        authScreen('Вход преподавателя', 'Войдите с логином и паролем, созданными при запуске сервера.',
           { label: 'Войти', go: api.signIn });
         return;
       }
@@ -245,12 +247,17 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
     global.show();
     tabBar.replaceChildren(...TABS.map(([id, label]) =>
       button(label, () => { if (!busy && tab !== id) void switchTo(id); }, 'tab',
-        { 'aria-current': tab === id ? 'page' : null })));
+        { 'aria-current': tab === id || (tab === 'journal' && id === 'register') ? 'page' : null })));
 
     if (tab === 'roster') {
       stopRoster = api.mountRoster(pane, {
         onChange: result => { journal = result; },
         onError: teacherError,
+      });
+    } else if (tab === 'attendance') {
+      stopRoster = mountAttendance(pane, {
+        onError: teacherError,
+        onStudentsChanged: async () => { journal = await api.loadJournal(); },
       });
     } else if (tab === 'register') {
       pane.append(renderRegister(journal, target => switchTo('journal', target)));
@@ -258,6 +265,9 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
       editor = mountEditor(pane, journal, selection, {
         move: target => switchTo('journal', target),
         edit: () => setDirty(true),
+        selectStudents: ids => { selection.studentIds = [...ids]; },
+        readAttendance: api.loadAttendance,
+        accessError: teacherError,
         editMembers: edited => {
           selection.draft = edited;
           setDirty(true);
@@ -272,6 +282,7 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
         },
         save,
       });
+      pane.prepend(button('К таблице оценок', () => void switchTo('register'), 'button back-to-grades'));
       selection = { ...selection, ...editor.selection };
     }
   }

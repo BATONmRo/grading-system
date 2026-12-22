@@ -1,0 +1,15 @@
+{
+  "name": "grading-system",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test tests/ui/grading.test.mjs tests/platform/platform.test.mjs",
+    "test:browser": "node tests/server/browser.mjs",
+    "test:ui": "node tests/ui/browser.mjs"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.12",
+    "playwright-core": "1.58.2"
+  }
+}

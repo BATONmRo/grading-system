@@ -1,95 +1,41 @@
-import { journalRows, resultText, rosterCsv } from '../grading/results.js';
-import { SPRINTS } from '../grading/rules.js';
-import { badge, button, element as el, feedback } from './dom.js';
-import { stageBreakdown } from './student.js';
+import { journalRows, rosterCsv } from '../grading/results.js';
+import { STAGES } from '../grading/rules.js';
+import { button, element as el } from './dom.js';
+import { groupByTeam } from './grade-groups.js';
 
 export function renderRegister(journal, openStage) {
-  const results = journalRows(journal).sort((a, b) =>
-    (a.teamName ?? '').localeCompare(b.teamName ?? '', 'ru') || a.name.localeCompare(b.name, 'ru'));
-  const search = el('input', { type: 'search', placeholder: 'Например, Соколова или K7FR',
-    'aria-label': 'ФИО или код студента' });
-  const body = el('tbody');
-  const status = feedback();
-  const expanded = new Set();
-  const labels = ['Студент', 'Код', 'Команда',
-    ...SPRINTS.map(stage => stage.short),
-    'Экватор', 'Команда /50', 'Лично /30', 'Защита /20', 'Всего /100', 'Статус'];
-  const grid = el('table', { class: 'register-table' },
-    el('caption', { class: 'sr-only' }, 'Оценки студентов'),
-    el('thead', {}, el('tr', {}, labels.map(label => el('th', { scope: 'col' }, label)))), body);
-
-  const searchLabel = el('label', { class: 'field search' }, el('span', {}, 'ФИО или код студента'), search);
-  const csv = button('Скачать CSV', () => {
-    const url = URL.createObjectURL(new Blob([rosterCsv(results)], { type: 'text/csv;charset=utf-8' }));
-    const anchor = el('a', { href: url, download: 'grading-system.csv' });
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, 'button', { disabled: !results.length });
-
-  async function copy(row, copySection) {
-    const text = resultText(row);
-    try {
-      await navigator.clipboard.writeText(text);
-      status.show('Разбор скопирован.', 'success');
-    } catch {
-      const field = el('textarea', { rows: '6', readonly: true, 'aria-label': 'Текст разбора' });
-      field.value = text;
-      copySection.replaceChildren(el('p', {}, 'Выделенный разбор можно скопировать вручную.'), field);
-      field.focus();
-      field.select();
-    }
-  }
-
-  function renderRows() {
+  const results = journalRows(journal);
+  const search = el('input', { type: 'search', placeholder: 'Имя, фамилия или команда', 'aria-label': 'Поиск по оценкам' });
+  const evaluate = button('Поставить баллы', () => openStage({ teamId: null, stageId: 's1', studentIds: [] }), 'button button-primary');
+  const table = el('table', { class: 'register-table grouped-grades' });
+  const columns = ['Студент', ...STAGES.map(stage => stage.short), 'Итого /100', 'Оценка'];
+  function render() {
     const query = search.value.trim().toLocaleLowerCase('ru');
-    const visible = results.filter(row => [row.name, row.code].some(value =>
-      value.toLocaleLowerCase('ru').includes(query)));
-    body.replaceChildren(...visible.flatMap(row => {
-      const detailId = 'result-' + row.id;
-      const isOpen = expanded.has(row.id);
-      const detail = el('tr', { id: detailId, hidden: !isOpen, class: 'register-detail' });
-      const toggle = button(row.name, () => {
-        detail.hidden = !detail.hidden;
-        detail.hidden ? expanded.delete(row.id) : expanded.add(row.id);
-        toggle.setAttribute('aria-expanded', String(!detail.hidden));
-      }, 'text-button', { 'aria-expanded': String(isOpen), 'aria-controls': detailId });
-      const copySection = el('div', { class: 'copy-result' });
-      function edit(target) {
-        const teamId = target.record?.teamId ?? row.currentTeamId;
-        if (teamId) openStage({ stageId: target.id, teamId });
-        else status.show('Для редактирования назначьте студента в команду.', 'warning');
-      }
-      function stageCell(stage) {
-        const points = (stage.team ?? '—') + (stage.kind === 'sprint' ? ' / ' + (stage.personal ?? '—') : '');
-        return el('td', {}, button(points, () => edit(stage), 'text-button numeric', {
-          'aria-label': 'Редактировать · ' + row.name + ' · ' + stage.title + ' · ' + points,
-        }));
-      }
-      const main = el('tr', {},
-        el('th', { scope: 'row', class: 'sticky-name' }, toggle), el('td', { class: 'numeric' }, row.code),
-        el('td', {}, row.teamName ?? 'Без команды'),
-        row.stages.filter(stage => stage.kind !== 'defense').map(stageCell),
-        el('td', { class: 'numeric' }, row.team), el('td', { class: 'numeric' }, row.personal),
-        stageCell(row.stages.at(-1)),
-        el('td', { class: 'sum numeric' }, row.total), el('td', {}, badge(row.status, row.tone)));
-      detail.append(el('td', { colspan: labels.length },
-        el('div', { class: 'register-breakdown' },
-          button('Скопировать разбор', () => copy(row, copySection)), copySection,
-          row.missing.length ? el('p', { class: 'muted' }, 'Осталось проверить · '
-            + row.missing.map(stage => stage.title).join(', ')) : null, stageBreakdown(row, edit))));
-      return [main, detail];
-    }));
-    if (!visible.length) {
-      body.append(el('tr', {}, el('td', { colspan: labels.length, class: 'empty' }, results.length
-        ? 'По этому запросу студентов нет.' : 'В журнале пока нет студентов.')));
-    }
+    const rows = results.filter(row => [row.name, row.teamName].some(value => value?.toLocaleLowerCase('ru').includes(query)));
+    table.replaceChildren(el('thead', {}, el('tr', {}, columns.map(label => el('th', { scope: 'col' }, label)))),
+      ...groupByTeam(rows).map(group => el('tbody', { 'aria-label': 'Команда: ' + group.name },
+        el('tr', { class: 'team-heading' }, el('th', { colspan: columns.length, scope: 'rowgroup' },
+          el('div', { class: 'team-heading-content' }, el('span', { class: 'team-heading-name' }, group.name),
+            button('Оценить команду', () => openStage({ teamId: group.key, stageId: 's1', studentIds: [] }),
+              'button button-small', { disabled: group.key === null, 'aria-label': 'Оценить команду · ' + group.name })))),
+        group.rows.map(row => el('tr', {}, el('th', { scope: 'row', class: 'student-name' }, row.name),
+          row.stages.map(stage => {
+            const teamId = stage.record?.teamId ?? row.currentTeamId;
+            const points = stage.kind === 'sprint' ? (stage.team ?? '—') + ' / ' + (stage.personal ?? '—') : stage.team ?? '—';
+            return el('td', {}, button(points, () => openStage({ stageId: stage.id, teamId, studentIds: [row.id] }), 'text-button numeric',
+              { disabled: !teamId, 'aria-label': row.name + ' · ' + stage.title }));
+          }), el('td', { class: 'numeric sum' }, row.total), el('td', { title: row.status }, row.grade ?? '—'))))));
+    if (!rows.length) table.append(el('tbody', {}, el('tr', {}, el('td', { colspan: columns.length, class: 'empty' }, 'Студентов пока нет.'))));
   }
-
-  search.addEventListener('input', renderRows);
-  renderRows();
-  return el('section', { class: 'panel' }, el('div', { class: 'toolbar' }, searchLabel, csv),
-    el('p', { class: 'muted legend' }, 'В колонках С1–С6 указаны командный и личный баллы. «—» означает, что оценка ещё не выставлена.'),
-    status.view, el('div', { class: 'table-scroll', tabindex: '0', 'aria-label': 'Таблица оценок' }, grid));
+  search.addEventListener('input', render);
+  render();
+  const csv = button('Скачать CSV', () => {
+    const ordered = groupByTeam(results).flatMap(group => group.rows);
+    const url = URL.createObjectURL(new Blob([rosterCsv(ordered)], { type: 'text/csv;charset=utf-8' }));
+    const anchor = el('a', { href: url, download: 'grades.csv' });
+    anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  return el('section', { class: 'panel' }, el('div', { class: 'toolbar' }, evaluate, search, csv),
+    el('div', { class: 'table-scroll' }, table),
+    el('p', { class: 'legend muted' }, 'Спринт: команда / вклад. Нажмите оценку для изменения.'));
 }

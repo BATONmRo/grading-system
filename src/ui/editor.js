@@ -1,6 +1,7 @@
 import { newCriteria, PERSONAL_LEVELS, STAGE_BY_ID, STAGES } from '../grading/rules.js';
 import { stageProgress, teamPoints } from '../grading/results.js';
 import { badge, button, confirmAction, element as el, feedback } from './dom.js';
+import { attendanceStatus } from './attendance-status.js';
 
 export function savedStage(journal, teamId, stageId) {
   return journal.stages.find(card => card.teamId === teamId && card.stageId === stageId);
@@ -55,46 +56,76 @@ export function mountEditor(container, journal, selection, actions) {
   const stage = STAGE_BY_ID[stageId];
   const candidates = teamsForStage(journal, stageId);
   const unfinished = candidates.filter(team => !stageProgress(savedStage(journal, team.id, stageId)).done);
-  const team = candidates.find(item => item.id === selection.teamId) ?? unfinished[0] ?? candidates[0];
+  const team = selection.teamId === null ? null
+    : candidates.find(item => item.id === selection.teamId) ?? unfinished[0] ?? candidates[0];
   const draft = selection.draft ?? (team ? makeStage(journal, team.id, stageId) : null);
   const base = team ? savedStage(journal, team.id, stageId) : null;
   const note = feedback();
   const students = new Map(journal.students.map(student => [student.id, student.name]));
-  const list = el('div', { class: 'team-list' });
+  let attendance = journal.attendance ?? [];
+  let active = true;
+  let refreshing = false;
+  let timer;
+  const attendanceViews = [];
+  function attendanceLabel(studentId) {
+    const node = el('span');
+    const update = () => {
+      const status = attendanceStatus(attendance, studentId, stageId);
+      node.className = 'attendance-status attendance-' + status.state;
+      node.dataset.attendanceState = status.state;
+      node.textContent = status.label;
+    };
+    attendanceViews.push(update);
+    update();
+    return node;
+  }
+  async function refreshAttendance() {
+    if (!active || refreshing || !actions.readAttendance) return;
+    refreshing = true;
+    if (refreshMarks) refreshMarks.disabled = true;
+    try {
+      const records = await actions.readAttendance();
+      if (!active) return;
+      attendance = records;
+      attendanceViews.forEach(update => update());
+    } catch (error) {
+      if (active) {
+        if (['UNAUTHORIZED', 'FORBIDDEN'].includes(error.code)) actions.accessError?.(error);
+        else note.show(error.message, 'warning');
+      }
+    } finally {
+      refreshing = false;
+      if (active && refreshMarks) refreshMarks.disabled = false;
+    }
+  }
+  const refreshMarks = team && actions.readAttendance
+    ? button('Обновить отметки', () => void refreshAttendance(), 'button button-small') : null;
+  const studentIds = (selection.studentIds ?? []).filter(id => draft?.memberIds.includes(id));
+  const switchTeam = el('select', { 'aria-label': 'Команда' },
+    el('option', { value: '' }, 'Выберите команду'),
+    candidates.map(item => el('option', { value: item.id }, item.name)));
+  switchTeam.value = team?.id ?? '';
+  switchTeam.addEventListener('change', () => {
+    const next = switchTeam.value || null;
+    switchTeam.value = team?.id ?? '';
+    void actions.move({ teamId: next, stageId, studentIds: [] });
+  });
   const switchStage = el('select', { 'aria-label': 'Этап' },
     STAGES.map(entry => el('option', { value: entry.id }, entry.title)));
   switchStage.value = stageId;
   switchStage.addEventListener('change', () => {
     const next = switchStage.value;
     switchStage.value = stageId;
-    void actions.move({ stageId: next, teamId: team?.id });
+    void actions.move({ stageId: next, teamId: team?.id ?? null,
+      studentIds: [...studentIds] });
   });
 
-  function renderTeamList() {
-    const visible = selection.onlyPending ? unfinished : candidates;
-    list.replaceChildren(...visible.map(item => {
-      const status = stageProgress(savedStage(journal, item.id, stageId));
-      return button([el('strong', {}, item.name), badge(status.label, status.tone)],
-        () => actions.move({ teamId: item.id, stageId }), 'team-button', {
-          'aria-pressed': String(team?.id === item.id),
-        });
-    }));
-    if (!visible.length) list.append(el('p', { class: 'muted' }, selection.onlyPending
-      ? 'Все команды проверены.' : 'Для этапа пока нет команд.'));
-  }
-
-  const pending = el('input', { type: 'checkbox', checked: selection.onlyPending, onchange: () => {
-    selection.onlyPending = pending.checked;
-    renderTeamList();
-  } });
-
   const sidebar = el('aside', { class: 'panel team-sidebar' },
-    el('label', { class: 'field' }, el('span', {}, 'Этап'), switchStage),
-    el('label', { class: 'check pending' }, pending, el('span', {}, 'Осталось проверить · ' + unfinished.length)),
-    list);
+    el('label', { class: 'field' }, 'Команда', switchTeam),
+    el('label', { class: 'field' }, 'Этап', switchStage), refreshMarks);
   container.replaceChildren(el('div', { class: 'editor-layout' }, sidebar, team
-    ? renderCard() : el('div', { class: 'panel empty' }, 'Откройте «Студенты и команды», чтобы составить команды.')));
-  renderTeamList();
+    ? renderCard() : el('div', { class: 'panel empty' }, candidates.length ? 'Выберите команду для оценивания.'
+      : 'Сначала создайте команду в разделе «Студенты и команды».')));
 
   function renderCard() {
     const status = stageProgress(base);
@@ -119,8 +150,13 @@ export function mountEditor(container, journal, selection, actions) {
       teamScore.textContent = (points ?? '—') + '/' + stage.maximum;
     };
     teamScore.textContent = (teamPoints(draft.criteria) ?? '—') + '/' + stage.maximum;
-    const gradeInputs = stage.kind === 'sprint' ? sprintInputs(draft, students, change)
-      : checklistInputs(stage, draft, change);
+    const gradeInputs = stage.kind === 'sprint' ? sprintInputs(draft, students, change, studentIds, ids => {
+      studentIds.splice(0, studentIds.length, ...ids);
+      actions.selectStudents?.(ids);
+    }, attendanceLabel)
+      : el('div', { class: 'form-stack' }, el('div', { class: 'student-picker', role: 'group', 'aria-label': 'Участники команды' },
+        draft.memberIds.map(id => el('div', { class: 'student-option' }, el('span', {}, students.get(id)), attendanceLabel(id)))),
+      checklistInputs(stage, draft, change));
     form.append(gradeInputs);
     if (base) form.append(historyEditor(journal, draft, base, students, actions));
     const comment = el('textarea', { rows: '3', placeholder: 'Видно только преподавателю',
@@ -136,10 +172,15 @@ export function mountEditor(container, journal, selection, actions) {
     note.show(message, tone, action);
   }
 
-  return { draft, selection: { teamId: team?.id ?? null, stageId }, alert };
+  if (team && actions.readAttendance) {
+    void refreshAttendance();
+    timer = setInterval(() => { if (!document.hidden) void refreshAttendance(); }, 5000);
+  }
+  return { draft, selection: { teamId: team?.id ?? null, stageId, studentIds }, alert,
+    destroy: () => { active = false; clearInterval(timer); } };
 }
 
-function sprintInputs(draft, students, change) {
+function sprintInputs(draft, students, change, selectedIds, selectStudents, attendanceLabel) {
   const response = el('select', { 'aria-label': 'Ответы разных клиентов' }, [
     el('option', { value: '' }, '— Не проверено'),
     ...Array.from({ length: 6 }, (_, index) =>
@@ -159,15 +200,36 @@ function sprintInputs(draft, students, change) {
     draft.criteria.conclusion = conclusion.checked;
     change();
   });
+  const selected = new Set(selectedIds);
+  const personal = el('div', { class: 'form-stack' });
+  const personalControls = new Map(draft.personal.map(person => [person.studentId,
+    personalInputs(person, students.get(person.studentId), change, attendanceLabel(person.studentId))]));
+  function renderPersonal() {
+    const visible = draft.personal.filter(person => selected.has(person.studentId));
+    personal.replaceChildren(...visible.map(person => personalControls.get(person.studentId)));
+    if (!visible.length) personal.append(el('p', { class: 'muted small' }, 'Выберите студентов, которым ставите баллы за вклад.'));
+  }
+  const picker = el('div', { class: 'student-picker', role: 'group', 'aria-label': 'Студенты команды' },
+    draft.personal.map(person => {
+      const name = students.get(person.studentId);
+      const input = el('input', { type: 'checkbox', checked: selected.has(person.studentId),
+        'aria-label': 'Выбрать студента · ' + name, onchange: () => {
+          if (input.checked) selected.add(person.studentId); else selected.delete(person.studentId);
+          selectStudents([...selected]);
+          renderPersonal();
+        } });
+      return el('label', { class: 'check student-option' }, input,
+        el('span', { class: 'student-option-details' }, el('span', {}, name), attendanceLabel(person.studentId)));
+    }));
+  renderPersonal();
   return el('div', { class: 'form-stack' },
     el('fieldset', {}, el('legend', {}, 'Командная работа'),
       el('label', { class: 'field' }, el('span', {}, 'Ответы разных клиентов'), response),
       el('label', { class: 'check' }, conclusion, el('span', {}, 'Есть вывод с опорой на ответ · +1'))),
-    el('fieldset', {}, el('legend', {}, 'Личный вклад'),
-      draft.personal.map(person => personalInputs(person, students.get(person.studentId), change))));
+    el('fieldset', {}, el('legend', {}, 'Личный вклад'), picker, personal));
 }
 
-function personalInputs(person, name, change) {
+function personalInputs(person, name, change, attendanceLabel) {
   const score = el('select', { 'aria-label': 'Личный вклад · ' + name, disabled: person.absent },
     el('option', { value: '' }, '— Не проверено'),
     PERSONAL_LEVELS.map((label, index) => el('option', { value: String(index) }, index + ' · ' + label)));
@@ -187,7 +249,7 @@ function personalInputs(person, name, change) {
     change();
   });
   return el('div', { class: 'personal-line' },
-    el('label', { class: 'field' }, el('span', {}, name), score),
+    el('label', { class: 'field' }, el('span', { class: 'personal-student-heading' }, el('span', {}, name), attendanceLabel), score),
     el('label', { class: 'check' }, absence, el('span', {}, 'Пропуск')));
 }
 
