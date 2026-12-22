@@ -1,5 +1,6 @@
+import { STAGE_BY_ID } from '../grading/rules.js';
 import { stageProgress, teamPoints } from '../grading/results.js';
-import { badge, button, confirmAction, element as el, feedback, footer, masthead } from './dom.js';
+import { button, confirmAction, element as el, feedback, footer, masthead } from './dom.js';
 import { makeStage, mountEditor, savedStage, stageBatch, teamsForStage } from './editor.js';
 import { renderRegister } from './register.js';
 import { mountAttendance } from './attendance.js';
@@ -18,6 +19,9 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
   let sessionEpoch = 0;
   let dirty = false;
   let busy = false;
+  let editorDialog;
+  let journalFocus;
+  const registerView = { query: '', top: 0, left: 0 };
 
   function beforeUnload(event) {
     event.preventDefault();
@@ -32,11 +36,13 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
 
   const pane = el('div', { class: 'teacher-pane' });
   const global = feedback();
-  const title = el('h1', {}, 'Админка');
+  const title = el('h1', {}, 'Журнал преподавателя');
   let tabBar;
 
   function resetView() {
     editor?.destroy?.();
+    editorDialog?.close();
+    editorDialog = undefined;
     stopRoster?.();
     stopRoster = undefined;
     pane.replaceChildren();
@@ -132,10 +138,10 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
       await next();
       return;
     }
-    const choice = await confirmAction('Сохранить изменения?', 'В карточке есть несохранённые оценки.', [
+    const choice = await confirmAction('Сохранить изменения?', 'В форме есть несохранённые оценки.', [
       { label: 'Сохранить', value: 'save', primary: true },
-      { label: 'Отменить правки', value: 'discard' },
-      { label: 'Остаться', value: 'stay' },
+      { label: 'Выйти без сохранения', value: 'discard' },
+      { label: 'Продолжить редактирование', value: 'stay' },
     ]);
     if (choice === 'save' && await save({ draft: editor.draft, next: false })) await next();
     if (choice === 'discard') {
@@ -199,7 +205,7 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
     const editing = editor;
     const version = journal.version;
     busy = true;
-    pane.inert = true;
+    editing.setSaving(true);
     editor.alert('Сохраняем оценку…');
     try {
       const loaded = await api.saveStages({ expectedVersion: version, stages: stageBatch(draft, journal) });
@@ -229,7 +235,7 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
       return false;
     } finally {
       busy = false;
-      pane.inert = false;
+      editing.setSaving(false);
     }
   }
 
@@ -259,10 +265,34 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
         onError: teacherError,
         onStudentsChanged: async () => { journal = await api.loadJournal(); },
       });
-    } else if (tab === 'register') {
-      pane.append(renderRegister(journal, target => switchTo('journal', target)));
     } else {
-      editor = mountEditor(pane, journal, selection, {
+      const register = renderRegister(journal, (target, opener) => {
+        journalFocus = opener.dataset.editorKey;
+        return switchTo('journal', target);
+      }, registerView);
+      pane.append(register);
+      const scroll = register.querySelector('.table-scroll');
+      scroll.scrollTo(registerView.left, registerView.top);
+      if (tab === 'register') {
+        if (journalFocus) {
+          const opener = [...register.querySelectorAll('[data-editor-key]')]
+            .find(button => button.dataset.editorKey === journalFocus);
+          (opener ?? register.querySelector('input[type="search"]'))?.focus({ preventScroll: true });
+          journalFocus = undefined;
+        }
+        return;
+      }
+
+      const close = () => void switchTo('register');
+      const heading = el('h2', { id: 'editor-heading' }, 'Оценивание');
+      const context = el('p', { class: 'editor-context muted small' });
+      const editorBody = el('div', { class: 'editor-body' });
+      editorDialog = el('dialog', { class: 'grading-dialog', 'aria-labelledby': heading.id },
+        el('div', { class: 'editor-top' }, el('div', {}, heading, context),
+          button('К таблице оценок', close, 'button back-to-grades')), editorBody);
+      editorDialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+      pane.append(editorDialog);
+      editor = mountEditor(editorBody, journal, selection, {
         move: target => switchTo('journal', target),
         edit: () => setDirty(true),
         selectStudents: ids => { selection.studentIds = [...ids]; },
@@ -282,8 +312,12 @@ export function mountTeacher(root, api, { home = './index.html' } = {}) {
         },
         save,
       });
-      pane.prepend(button('К таблице оценок', () => void switchTo('register'), 'button back-to-grades'));
       selection = { ...selection, ...editor.selection };
+      const team = journal.teams.find(team => team.id === selection.teamId);
+      context.textContent = team ? team.name + ' · ' + STAGE_BY_ID[selection.stageId].title : '';
+      context.hidden = !team;
+      editorDialog.showModal();
+      editorBody.querySelector('select')?.focus({ preventScroll: true });
     }
   }
 

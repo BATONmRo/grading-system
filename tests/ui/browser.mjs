@@ -55,12 +55,12 @@ async function testStandalone() {
   const responses = page.getByRole('combobox', { name: 'Ответы разных клиентов' });
   assert.equal(await responses.inputValue(), '3');
   await responses.selectOption('5');
-  await page.getByRole('button', { name: 'Сбой следующей записи' }).click();
+  await page.getByText('Сбой следующей записи', { exact: true }).evaluate(button => button.click());
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await page.getByText('Тестовый сбой записи.').waitFor();
   assert.equal(await responses.inputValue(), '5');
 
-  await page.getByRole('button', { name: 'Конфликт следующей записи' }).click();
+  await page.getByText('Конфликт следующей записи', { exact: true }).evaluate(button => button.click());
   await page.getByRole('button', { name: 'Повторить сохранение' }).click();
   await page.getByRole('button', { name: 'Сверить изменения' }).click();
   await page.getByRole('button', { name: 'Оставить правки' }).click();
@@ -68,7 +68,7 @@ async function testStandalone() {
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await page.getByText('Оценка сохранена.').waitFor();
 
-  await page.getByRole('button', { name: 'Оценки' }).click();
+  await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('button', { name: 'Илья Миронов · Спринт 1', exact: true }).innerText(), '6 / 5');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Скачать CSV' }).click();
@@ -77,8 +77,8 @@ async function testStandalone() {
   await page.getByRole('button', { name: 'Илья Миронов · Спринт 1', exact: true }).click();
   assert.equal(await responses.inputValue(), '5');
   await responses.selectOption('4');
-  await page.getByRole('button', { name: 'Оценки' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Отменить правки' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Сохранить изменения?' }).getByRole('button', { name: 'Выйти без сохранения' }).click();
   await page.getByRole('button', { name: 'Экран студента' }).click();
 
   await page.getByRole('searchbox').fill('Дарья');

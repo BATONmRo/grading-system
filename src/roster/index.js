@@ -61,10 +61,11 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
     file.type = 'file';
     file.accept = '.csv,text/csv';
     label.append(file);
-    panel.append(node(document, 'h3', 'Импорт'), label,
+    panel.append(node(document, 'h3', 'Импорт CSV'), label,
       node(document, 'p', 'Две колонки — id и name. Повторный импорт обновляет ФИО по ID.'));
     if (!preview) return panel;
 
+    panel.append(node(document, 'h4', 'Предпросмотр импорта'));
     const { rows, errors } = preview;
     const fresh = rows.filter(row => row.previousName === null).length;
     const changed = rows.filter(row => row.previousName !== null && row.previousName !== row.name).length;
@@ -73,7 +74,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
     for (const error of errors) list.append(node(document, 'li', error));
     for (const row of rows) {
       const change = row.previousName && row.previousName !== row.name ? ' → ' + row.name : '';
-      list.append(node(document, 'li', row.externalId + ' · ' + (row.previousName ?? row.name) + change));
+      list.append(node(document, 'li', (row.previousName ?? row.name) + change));
     }
     panel.append(list);
     const confirm = button(document, 'Подтвердить импорт', 'import');
@@ -97,7 +98,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
       const row = node(document, 'li');
       const team = teamsByMember.get(student.id);
       row.append(node(document, 'strong', student.name),
-        node(document, 'span', student.code + ' · ' + (team?.name ?? 'Без команды')));
+        node(document, 'span', team?.name ?? 'Без команды'));
       if (editStudentId === student.id) {
         const form = node(document, 'form');
         form.dataset.studentId = student.id;
@@ -132,9 +133,11 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
   function renderTeams(teamsByMember) {
     const panel = node(document, 'section');
     panel.className = 'roster-panel';
-    panel.append(node(document, 'h3', 'Команды'));
+    const unassigned = journal.students.filter(student => !teamsByMember.has(student.id)).length;
+    panel.append(node(document, 'h3', 'Команды'),
+      node(document, 'p', 'Без команды: ' + unassigned));
     for (const team of journal.teams.filter(entry => entry.memberIds.length)) {
-      panel.append(button(document, team.name + ' · ' + team.memberIds.length,
+      panel.append(button(document, team.name + ' · ' + team.memberIds.length + ' из 3',
         'edit-team', { id: team.id }));
     }
     panel.append(button(document, 'Новая команда', 'new-team'));
@@ -143,6 +146,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
     const team = journal.teams.find(entry => entry.id === editTeamId);
     const form = node(document, 'form');
     form.dataset.team = '';
+    form.append(node(document, 'p', 'В команде до трёх студентов. Перевод сохраняет баллы прошлых этапов.'));
     const nameLabel = node(document, 'label', 'Название команды');
     const name = node(document, 'input');
     name.name = 'teamName';
@@ -180,7 +184,18 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
       form.append(group);
     }
 
-    form.append(node(document, 'p', 'От одного до трёх студентов.'));
+    const capacity = node(document, 'p');
+    capacity.setAttribute('role', 'status');
+    function updateCapacity() {
+      const members = [...form.querySelectorAll('input[name="members"]')];
+      const selected = members.filter(member => member.checked).length;
+      capacity.textContent = 'Выбрано ' + selected + ' из 3.' +
+        (selected === 3 ? ' Чтобы заменить участника, снимите одну галочку.' : '');
+      members.forEach(member => { member.disabled = selected >= 3 && !member.checked; });
+    }
+    form.addEventListener('change', updateCapacity);
+    updateCapacity();
+    form.append(capacity);
     const save = node(document, 'button', 'Сохранить команду');
     save.type = 'submit';
     form.append(save);

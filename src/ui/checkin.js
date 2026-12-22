@@ -1,16 +1,17 @@
 import { request } from '../platform/local.js';
-import { button, element as el, feedback, footer, formatTime, masthead } from './dom.js';
+import { button, element as el, feedback, formatTime, masthead } from './dom.js';
 
 const root = document.getElementById('app');
 const token = new URLSearchParams(location.hash.slice(1)).get('checkin');
 window.addEventListener('hashchange', () => location.reload());
 const notice = feedback();
-const panel = el('section', { class: 'panel auth-card form-stack' },
-  el('h1', {}, 'Отметка на занятии'), notice.view);
-root.replaceChildren(masthead('./index.html'), el('main', { class: 'wrap page auth-page' }, panel), footer());
+const panel = el('section', { class: 'panel auth-card checkin-card form-stack' },
+  el('h1', {}, 'Отметка на занятии'));
+root.replaceChildren(masthead('./index.html'), el('main', { class: 'wrap page auth-page checkin-page' }, panel));
+panel.append(notice.view);
 
 async function enter() {
-  if (!token) { notice.show('Откройте QR-код, который показывает преподаватель.', 'warning'); return; }
+  if (!token) { notice.show('Отсканируйте QR-код, который показывает преподаватель.', 'warning'); return; }
   try {
     const lesson = await request('/qr/preview', { token });
     const firstName = el('input', { name: 'firstName', autocomplete: 'given-name', required: true, maxlength: 100,
@@ -18,7 +19,7 @@ async function enter() {
     const lastName = el('input', { name: 'lastName', autocomplete: 'family-name', required: true, maxlength: 100,
       value: '' });
     const nickname = el('input', { name: 'nickname', placeholder: '@username', required: true,
-      maxlength: 33, autocapitalize: 'none', spellcheck: 'false' });
+      maxlength: 33, autocapitalize: 'none', spellcheck: 'false', 'aria-describedby': 'nickname-hint' });
     const confirmation = el('div', { class: 'notice', hidden: true });
     const confirmInput = el('input', { type: 'checkbox' });
     const teamChoice = el('select', { name: 'teamId', disabled: true, required: true });
@@ -48,7 +49,8 @@ async function enter() {
       el('label', { class: 'field' }, 'Имя', firstName),
       el('label', { class: 'field' }, 'Фамилия', lastName),
       el('label', { class: 'field' }, 'Ник в Telegram', nickname),
-      confirmation, teamPanel, submit);
+      el('p', { id: 'nickname-hint', class: 'muted small nickname-hint' }, '5–32 латинские буквы, цифры или _. Первый символ — буква.'),
+      confirmation, teamPanel, notice.view, submit);
     nickname.addEventListener('input', () => {
       checkedNickname = undefined;
       confirmInput.checked = false;
@@ -115,7 +117,7 @@ async function enter() {
       } catch (error) { notice.show(error.message, 'warning'); }
       finally { busy = false; submit.disabled = false; }
     });
-    panel.append(el('p', {}, el('strong', {}, lesson.title)),
+    panel.append(el('p', { class: 'checkin-lesson' }, lesson.title),
       el('p', { class: 'muted small' }, 'QR действует до ' + formatTime(lesson.expiresAt)), form);
   } catch (error) { notice.show(error.message, 'warning'); }
 }

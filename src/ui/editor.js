@@ -66,6 +66,7 @@ export function mountEditor(container, journal, selection, actions) {
   let active = true;
   let refreshing = false;
   let timer;
+  let saveControls = [];
   const attendanceViews = [];
   function attendanceLabel(studentId) {
     const node = el('span');
@@ -129,9 +130,10 @@ export function mountEditor(container, journal, selection, actions) {
 
   function renderCard() {
     const status = stageProgress(base);
-    const teamScore = el('strong', { class: 'stage-score' });
-    const saveButton = button('Сохранить', null, 'button', { type: 'submit' });
-    const nextButton = button('Сохранить и далее', null, 'button button-primary',
+    const teamScore = el('strong', { class: 'stage-score numeric' });
+    const summary = el('strong', { class: 'editor-summary numeric' });
+    const saveButton = button('Сохранить', null, 'button button-primary', { type: 'submit' });
+    const nextButton = button('Сохранить и далее', null, 'button',
       { type: 'submit', name: 'advance', value: 'yes' });
     const discard = button('Отмена', () => actions.discard({ stageId, teamId: team.id }), 'button button-quiet');
     const card = el('section', { class: 'panel editor-card' },
@@ -144,12 +146,13 @@ export function mountEditor(container, journal, selection, actions) {
       event.preventDefault();
       void actions.save({ draft, next: event.submitter?.name === 'advance' });
     });
-    const change = () => {
-      actions.edit(draft);
+    function updateSummary() {
       const points = teamPoints(draft.criteria);
       teamScore.textContent = (points ?? '—') + '/' + stage.maximum;
-    };
-    teamScore.textContent = (teamPoints(draft.criteria) ?? '—') + '/' + stage.maximum;
+      summary.textContent = 'Команда ' + teamScore.textContent;
+    }
+    const change = () => { actions.edit(draft); updateSummary(); };
+    updateSummary();
     const gradeInputs = stage.kind === 'sprint' ? sprintInputs(draft, students, change, studentIds, ids => {
       studentIds.splice(0, studentIds.length, ...ids);
       actions.selectStudents?.(ids);
@@ -163,20 +166,28 @@ export function mountEditor(container, journal, selection, actions) {
       oninput: () => { draft.comment = comment.value; change(); } });
     comment.value = draft.comment;
     form.append(el('label', { class: 'field' }, el('span', {}, 'Закрытый комментарий'), comment),
-      el('div', { class: 'actions editor-actions' }, nextButton, saveButton, discard));
+      el('div', { class: 'actions editor-actions' }, summary, saveButton, nextButton, discard));
     card.append(form);
+    saveControls = [form, sidebar];
+    saveButton.dataset.saveButton = '';
     return card;
   }
 
   function alert(message, tone, action) {
     note.show(message, tone, action);
+    if (tone === 'warning') note.view.scrollIntoView({ block: 'nearest' });
   }
 
   if (team && actions.readAttendance) {
     void refreshAttendance();
     timer = setInterval(() => { if (!document.hidden) void refreshAttendance(); }, 5000);
   }
-  return { draft, selection: { teamId: team?.id ?? null, stageId, studentIds }, alert,
+  function setSaving(saving) {
+    for (const control of saveControls) control.inert = saving;
+    const saveButton = container.querySelector('[data-save-button]');
+    if (saveButton) saveButton.textContent = saving ? 'Сохраняем…' : 'Сохранить';
+  }
+  return { draft, setSaving, selection: { teamId: team?.id ?? null, stageId, studentIds }, alert,
     destroy: () => { active = false; clearInterval(timer); } };
 }
 
@@ -224,9 +235,11 @@ function sprintInputs(draft, students, change, selectedIds, selectStudents, atte
   renderPersonal();
   return el('div', { class: 'form-stack' },
     el('fieldset', {}, el('legend', {}, 'Командная работа'),
+      el('p', { class: 'muted small' }, 'Баллы получат все участники команды.'),
       el('label', { class: 'field' }, el('span', {}, 'Ответы разных клиентов'), response),
       el('label', { class: 'check' }, conclusion, el('span', {}, 'Есть вывод с опорой на ответ · +1'))),
-    el('fieldset', {}, el('legend', {}, 'Личный вклад'), picker, personal));
+    el('fieldset', {}, el('legend', {}, 'Личный вклад'),
+      el('p', { class: 'muted small' }, 'Меняются баллы только тех студентов, которых вы оцениваете.'), picker, personal));
 }
 
 function personalInputs(person, name, change, attendanceLabel) {
@@ -234,11 +247,18 @@ function personalInputs(person, name, change, attendanceLabel) {
     el('option', { value: '' }, '— Не проверено'),
     PERSONAL_LEVELS.map((label, index) => el('option', { value: String(index) }, index + ' · ' + label)));
   score.value = person.score ?? '';
+  const description = el('p', { class: 'small muted score-description' });
+  function describe() {
+    description.textContent = person.score === null ? '' : PERSONAL_LEVELS[person.score];
+    description.hidden = !description.textContent;
+  }
+  describe();
   let previous = person.absent ? null : person.score;
   const absence = el('input', { type: 'checkbox', checked: person.absent });
   score.addEventListener('change', () => {
     person.score = score.value === '' ? null : Number(score.value);
     previous = person.score;
+    describe();
     change();
   });
   absence.addEventListener('change', () => {
@@ -246,10 +266,11 @@ function personalInputs(person, name, change, attendanceLabel) {
     person.score = absence.checked ? 0 : previous;
     score.value = person.score ?? '';
     score.disabled = person.absent;
+    describe();
     change();
   });
   return el('div', { class: 'personal-line' },
-    el('label', { class: 'field' }, el('span', { class: 'personal-student-heading' }, el('span', {}, name), attendanceLabel), score),
+    el('label', { class: 'field' }, el('span', { class: 'personal-student-heading' }, el('span', {}, name), attendanceLabel), score, description),
     el('label', { class: 'check' }, absence, el('span', {}, 'Пропуск')));
 }
 

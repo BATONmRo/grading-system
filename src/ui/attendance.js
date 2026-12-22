@@ -1,5 +1,5 @@
 import { request } from '../platform/local.js';
-import { button, element as el, feedback, formatTime } from './dom.js';
+import { button, confirmAction, element as el, feedback, formatTime } from './dom.js';
 import { attendanceStatus } from './attendance-status.js';
 
 export function mountAttendance(container, { onError, onStudentsChanged }) {
@@ -11,15 +11,55 @@ export function mountAttendance(container, { onError, onStudentsChanged }) {
   let epoch = 0;
   const notice = feedback();
   const lesson = el('select', { 'aria-label': 'Занятие' });
-  const minutes = el('select', { 'aria-label': 'Срок QR' }, [5, 15, 30, 60].map(value =>
-    el('option', { value, selected: value === 15 }, value + ' мин.')));
+  const minutes = el('input', { type: 'number', min: 1, max: 240, step: 1, value: 15, required: true,
+    inputmode: 'numeric', 'aria-label': 'Срок QR, минуты' });
   const pane = el('div', { class: 'form-stack' });
-  const create = button('Показать QR', () => void run(async () => {
-    qr = await request('/admin/attendance', { lessonId: lesson.value, minutes: Number(minutes.value) });
-    await load();
-  }), 'button button-primary');
-  container.replaceChildren(el('section', { class: 'form-stack' },
-    el('div', { class: 'panel padded actions' }, lesson, minutes, create), notice.view, pane));
+  const create = el('button', { type: 'submit', class: 'button button-primary' }, 'Показать QR');
+  const controls = el('form', { class: 'panel padded actions attendance-controls' },
+    el('label', { class: 'field' }, 'Занятие', lesson),
+    el('label', { class: 'field' }, 'Срок QR, минуты', minutes), create);
+  controls.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy) return;
+    if (records.some(record => record.lessonId === lesson.value && record.active)) {
+      const confirmed = await confirmAction('Выдать новый QR?',
+        'Старая ссылка перестанет действовать. Все отметки занятия сохранятся.', [
+          { label: 'Выдать новый QR', value: 'yes', primary: true },
+          { label: 'Отмена', value: 'cancel' },
+        ]);
+      if (confirmed !== 'yes') return;
+    }
+    await run(async () => {
+      qr = await request('/admin/attendance', { lessonId: lesson.value, minutes: Number(minutes.value) });
+      await load();
+    });
+  });
+  const countdown = el('p', { class: 'muted small numeric' });
+  let expiresAt;
+  let projector;
+  function updateCountdown() {
+    if (!expiresAt) return;
+    const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+    countdown.textContent = remaining
+      ? 'Осталось ' + Math.floor(remaining / 60) + ' мин ' + String(remaining % 60).padStart(2, '0') + ' с'
+      : 'Срок QR истёк';
+    if (!remaining) projector?.close();
+  }
+  function project(svg, name) {
+    const source = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    projector = el('dialog', { class: 'dialog qr-projector', 'aria-label': 'QR для проектора' },
+      el('h2', {}, name), el('img', { class: 'attendance-qr', src: source, alt: 'QR занятия' }),
+      button('Закрыть', () => projector.close()));
+    const dialog = projector;
+    dialog.addEventListener('close', () => {
+      URL.revokeObjectURL(source);
+      dialog.remove();
+      projector = undefined;
+    }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  container.replaceChildren(el('section', { class: 'form-stack' }, controls, notice.view, pane));
   async function run(operation) {
     if (busy) return;
     busy = true; create.disabled = true; container.inert = true;
@@ -35,11 +75,16 @@ export function mountAttendance(container, { onError, onStudentsChanged }) {
     if (!active || current !== epoch) return;
     if (blob) URL.revokeObjectURL(blob);
     const children = [];
+    create.textContent = record?.active ? 'Перевыпустить QR' : 'Показать QR';
+    expiresAt = record?.active ? new Date(record.expiresAt).getTime() : null;
     if (record?.active && qr?.id === record.id) {
       blob = URL.createObjectURL(new Blob([qr.qrSvg], { type: 'image/svg+xml' }));
+      const lessonName = lesson.selectedOptions[0].textContent;
+      updateCountdown();
       children.push(el('div', { class: 'panel padded qr-card form-stack' },
+        el('h2', {}, lessonName), countdown,
         el('img', { class: 'attendance-qr', src: blob, alt: 'QR занятия' }),
-        el('div', { class: 'actions' }, el('a', { class: 'button', href: qr.url, target: '_blank', rel: 'noopener' }, 'Открыть форму отметки'),
+        el('div', { class: 'actions' }, button('На проектор', () => project(qr.qrSvg, lessonName)), el('a', { class: 'button', href: qr.url, target: '_blank', rel: 'noopener' }, 'Открыть форму отметки'),
           button('Закрыть QR', () => void run(async () => {
             await request('/admin/attendance/' + record.id + '/close', {}); qr = null; await load();
           }))), el('p', { class: 'muted small' }, 'Действует до ' + formatTime(record.expiresAt))));
@@ -71,8 +116,9 @@ export function mountAttendance(container, { onError, onStudentsChanged }) {
     lesson.replaceChildren(...lessons.map(item => el('option', { value: item.id }, item.title)));
     await load();
   });
+  const countdownTimer = setInterval(updateCountdown, 1000);
   const timer = setInterval(() => {
-    if (active && !busy && !document.hidden && document.activeElement?.tagName !== 'SELECT') void run(load);
+    if (active && !busy && !document.hidden && !projector && !container.contains(document.activeElement)) void run(load);
   }, 5000);
-  return () => { active = false; clearInterval(timer); if (blob) URL.revokeObjectURL(blob); container.replaceChildren(); };
+  return () => { active = false; clearInterval(timer); clearInterval(countdownTimer); projector?.close(); if (blob) URL.revokeObjectURL(blob); container.replaceChildren(); };
 }

@@ -69,3 +69,14 @@
   border-inline-start: .2rem solid #a32d3b;
   padding-inline-start: .65rem;
 }
+
+.roster .roster-list { gap: 0; margin-bottom: 0; }
+.roster .roster-list > li { padding-block: .6rem; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.roster .roster-list span { color: var(--muted); font-size: .85rem; }
+.roster .roster-panel p { margin-block: .5rem; color: var(--muted); }
+.roster button { min-height: 44px; border-color: var(--border); font-size: .88rem; font-weight: 650; }
+.roster button:hover:not(:disabled) { border-color: var(--accent); }
+.roster button[data-action="import"], .roster button[type="submit"] { background: var(--accent); color: white; }
+.roster input[type="file"] { width: 100%; }
+.roster input::file-selector-button { padding: .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); font: inherit; }
+.roster fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; }

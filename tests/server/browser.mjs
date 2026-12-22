@@ -21,17 +21,32 @@ try {
     service.once('exit', code => reject(new Error('Fixture stopped: ' + code + '\n' + serverErrors)));
   });
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true });
-  const teacher = await browser.newPage();
+  const teacher = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await mkdir('.tools/screenshots', { recursive: true });
   const student = await browser.newPage({ viewport: { width: 390, height: 844 } });
   for (const page of [teacher, student]) page.on('pageerror', error => errors.push(error.message));
+  await student.goto(base + '/');
+  await student.getByText('Оценок пока нет.', { exact: true }).waitFor();
   await teacher.goto(base + '/teacher.html');
   await teacher.getByRole('button', { name: 'Войти', exact: true }).click();
+  const image = teacher.locator('.login-art');
+  await image.waitFor();
+  await teacher.waitForFunction(() => document.querySelector('.login-art').naturalWidth > 0);
+  await teacher.screenshot({ path: '.tools/screenshots/login-desktop.png' });
+  await teacher.getByRole('button', { name: 'Показать пароль' }).click();
+  assert.equal(await teacher.locator('#login-password').getAttribute('type'), 'text');
+  await teacher.getByRole('button', { name: 'Скрыть пароль' }).click();
   await teacher.getByLabel('Логин', { exact: true }).fill('admin');
   await teacher.getByLabel('Пароль', { exact: true }).fill('Browser-test-password-2026');
   await teacher.getByRole('button', { name: 'Войти в админку' }).click();
   await teacher.getByRole('button', { name: 'QR занятия', exact: true }).click();
   await teacher.getByRole('combobox', { name: 'Занятие', exact: true }).selectOption('s1');
   await teacher.getByRole('button', { name: 'Показать QR', exact: true }).click();
+  await teacher.getByRole('button', { name: 'На проектор' }).click();
+  await teacher.getByRole('dialog', { name: 'QR для проектора' }).getByRole('img').waitFor();
+  await teacher.keyboard.press('Escape');
+  await teacher.getByRole('button', { name: 'Перевыпустить QR' }).click();
+  await teacher.getByRole('dialog', { name: 'Выдать новый QR?' }).getByRole('button', { name: 'Отмена' }).click();
   const qrUrl = await teacher.getByRole('link', { name: 'Открыть форму отметки' }).getAttribute('href');
   await student.goto(qrUrl);
   async function fillStudent() {
@@ -40,6 +55,8 @@ try {
     await student.getByLabel('Ник в Telegram').fill('@anna_test');
     await student.getByLabel('Ник в Telegram').blur();
   }
+  await student.getByLabel('Имя', { exact: true }).waitFor();
+  await student.screenshot({ path: '.tools/screenshots/checkin-mobile.png' });
   await fillStudent();
   await student.getByRole('combobox', { name: 'Выберите команду', exact: true }).selectOption('__new');
   await student.getByLabel('Название новой команды', { exact: true }).fill('Старт');
@@ -110,7 +127,9 @@ try {
   await teacher.getByRole('checkbox', { name: 'Есть вывод', exact: false }).check();
   await teacher.getByRole('combobox', { name: 'Личный вклад · Илья Миронов' }).selectOption('5');
   await teacher.getByRole('combobox', { name: 'Личный вклад · Дарья Лебедева' }).selectOption('3');
-  await teacher.screenshot({ path: '.tools/screenshots/team-grading-desktop.png', fullPage: true });
+  await teacher.setViewportSize({ width: 1440, height: 900 });
+  await teacher.locator('.editor-body').evaluate(node => { node.scrollTop = 0; });
+  await teacher.screenshot({ path: '.tools/screenshots/team-grading-desktop.png' });
   await teacher.setViewportSize({ width: 390, height: 844 });
   assert.equal(await teacher.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await teacher.screenshot({ path: '.tools/screenshots/team-grading-mobile.png', fullPage: true });
@@ -149,7 +168,7 @@ try {
   await student.waitForFunction(() => Array.from(document.querySelectorAll('.progress-row .sum')).map(n => Number(n.textContent)).sort((a,b) => a-b).join(',') === '0,7,9');
   await teacher.getByRole('combobox', { name: 'Ответы разных клиентов' }).selectOption('5');
   await teacher.getByRole('combobox', { name: 'Команда', exact: true }).selectOption({ label: 'Старт' });
-  await teacher.getByRole('dialog').getByRole('button', { name: 'Остаться', exact: true }).click();
+  await teacher.getByRole('dialog', { name: 'Сохранить изменения?' }).getByRole('button', { name: 'Продолжить редактирование', exact: true }).click();
   assert.equal(await teacher.getByRole('combobox', { name: 'Команда', exact: true }).inputValue(), preserved.teams.find(item => item.name === 'Маяк').id);
   await teacher.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await teacher.getByText('Оценка сохранена.', { exact: true }).waitFor();
@@ -167,7 +186,7 @@ try {
   assert.equal(await dariaPicker.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(237, 249, 240)');
   await teacher.getByRole('checkbox', { name: 'Выбрать студента · Дарья Лебедева', exact: true }).check();
   assert.equal(await teacher.locator('.personal-line').filter({ hasText: 'Дарья Лебедева' }).evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(237, 249, 240)');
-  await teacher.screenshot({ path: '.tools/screenshots/qr-attendance-grading-desktop.png', fullPage: true });
+  await teacher.screenshot({ path: '.tools/screenshots/qr-attendance-grading-desktop.png' });
   await teacher.setViewportSize({ width: 390, height: 844 });
   assert.equal(await teacher.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await teacher.screenshot({ path: '.tools/screenshots/qr-attendance-grading-mobile.png', fullPage: true });
@@ -187,7 +206,26 @@ try {
   assert.equal(await student.locator('.progress-row').count(), 1);
   assert.match(await student.locator('tbody').innerText(), /Анна Соколова/);
   await student.getByRole('searchbox').fill('');
-  await student.setViewportSize({ width: 1280, height: 900 });
+  const detail = student.getByRole('button', { name: /Илья Миронов.*Баллы по этапам/ });
+  await detail.focus();
+  await student.keyboard.press('Enter');
+  assert.equal(await detail.getAttribute('aria-expanded'), 'true');
+  const detailsId = await detail.getAttribute('aria-controls');
+  await student.locator('#' + detailsId).getByText('Ждут оценки:', { exact: false }).waitFor();
+  await student.keyboard.press('Enter');
+  await student.getByRole('rowheader', { name: 'Илья Миронов' }).click();
+  assert.equal(await detail.getAttribute('aria-expanded'), 'true');
+  await student.screenshot({ path: '.tools/screenshots/grades-details-mobile.png' });
+  await student.getByRole('rowheader', { name: 'Илья Миронов' }).click();
+  for (const width of [360, 390, 768, 1440]) {
+    await student.setViewportSize({ width, height: 900 });
+    assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'grade page at ' + width);
+    if (width <= 820) {
+      assert.ok(await detail.evaluate(node => node.getBoundingClientRect().width) >= 70, 'readable status cell at ' + width);
+    }
+  }
+  assert.doesNotMatch(await student.locator('main').innerText(), /ilya_test|Отмечен вручную/);
+  await student.setViewportSize({ width: 1440, height: 900 });
   await student.screenshot({ path: '.tools/screenshots/grades-grouped-desktop.png', fullPage: true });
   await student.setViewportSize({ width: 390, height: 844 });
   await student.screenshot({ path: '.tools/screenshots/grades-grouped-mobile.png', fullPage: true });
@@ -198,10 +236,28 @@ try {
   await teacher.getByRole('checkbox', { name: 'Выбрать студента · Анна Соколова', exact: true }).waitFor();
   assert.equal(await teacher.getByRole('checkbox', { name: 'Выбрать студента · Илья Миронов', exact: true }).count(), 0);
   await teacher.getByRole('button', { name: 'К таблице оценок' }).click();
+  assert.equal(await teacher.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Оценить команду · Старт');
   const downloading = teacher.waitForEvent('download');
   await teacher.getByRole('button', { name: 'Скачать CSV' }).click();
   await downloading;
   await teacher.screenshot({ path: '.tools/screenshots/admin-grades.png', fullPage: true });
+  await teacher.getByRole('button', { name: 'Студенты и команды', exact: true }).click();
+  const longName = 'Александрова-Воронцова Елизавета Константиновна';
+  const bulkRows = ['id,name', '00004,' + longName, ...Array.from({ length: 60 }, (_, index) =>
+    (index + 100) + ',Студент Группы ' + (index + 1))].join('\n');
+  await teacher.locator('input[type="file"]').setInputFiles({ name: 'groups.csv', mimeType: 'text/csv', buffer: Buffer.from(bulkRows) });
+  await teacher.getByRole('button', { name: 'Подтвердить импорт', exact: true }).click();
+  await teacher.getByText('Список сохранён.', { exact: true }).waitFor();
+  await teacher.getByRole('button', { name: 'Маяк · 2 из 3' }).click();
+  await teacher.getByRole('checkbox', { name: longName, exact: true }).check();
+  await teacher.getByText('Выбрано 3 из 3.', { exact: false }).waitFor();
+  await teacher.getByRole('button', { name: 'Сохранить команду', exact: true }).click();
+  await teacher.getByRole('button', { name: 'Маяк · 3 из 3' }).waitFor();
+  await student.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await student.waitForFunction(() => document.querySelectorAll('.progress-row').length === 64);
+  await student.getByRole('searchbox').fill('Воронцова');
+  await student.getByText(longName, { exact: true }).waitFor();
+  assert.equal(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await teacher.getByRole('button', { name: 'Выйти', exact: true }).click();
   await teacher.getByRole('heading', { name: 'Оценки', exact: true }).waitFor();
   assert.equal((await teacher.request.get(base + '/api/admin/journal')).status(), 401);

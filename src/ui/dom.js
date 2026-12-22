@@ -20,7 +20,7 @@ export const badge = (text, tone = 'neutral') => element('span', { class: 'badge
 export function masthead(home, actions, links = []) {
   return element('header', { class: 'masthead' }, element('div', { class: 'wrap nav' },
     element('a', { class: 'brand', href: home },
-      element('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'М'),
+      element('img', { class: 'brand-mark', src: new URL('../../assets/course-mark.svg', import.meta.url).href, alt: '', width: 32, height: 32 }),
       element('span', {}, 'От MVP до бизнеса')),
     links.length ? element('nav', { class: 'nav-links', 'aria-label': 'Разделы курса' }, links) : null,
     element('div', { class: 'nav-actions' }, actions)));
