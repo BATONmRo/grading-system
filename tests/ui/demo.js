@@ -43,6 +43,8 @@ const api = {
     updatedAt: new Date().toISOString(),
     rows: journal.students.map(student => ({
       code: student.code,
+      name: student.name,
+      teamKey: journal.teams.find(team => team.memberIds.includes(student.id))?.id ?? null,
       teamName: journal.teams.find(team => team.memberIds.includes(student.id))?.name ?? null,
       stages: journal.stages.filter(stage =>
         stage.memberIds.includes(student.id) && (stage.criteria.kind === 'sprint' || stage.criteria.confirmed),

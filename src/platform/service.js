@@ -1,4 +1,3 @@
-import { config } from './config.js';
-import { createPlatform } from './client.js';
+import { createLocalPlatform } from './local.js';
 
-export const platform = createPlatform(config);
+export const platform = createLocalPlatform();

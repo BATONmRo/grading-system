@@ -4,6 +4,34 @@ import { newCriteria, STAGES } from '../../src/grading/rules.js';
 import { calculateResult, defenseScenario, defenseTargets, journalRows, rosterCsv, stageProgress,
   teamPoints } from '../../src/grading/results.js';
 import { makeStage, setStageMembers, stageBatch, teamsForStage } from '../../src/ui/editor.js';
+import { groupByTeam } from '../../src/ui/grade-groups.js';
+import { attendanceStatus } from '../../src/ui/attendance-status.js';
+
+test('посещаемость различает QR, ручную и снятую отметку для выбранного занятия', () => {
+  const marks = [
+    { studentId: 'qr', lessonId: 's1', present: true, source: 'qr' },
+    { studentId: 'manual', lessonId: 's1', present: true, source: 'manual' },
+    { studentId: 'removed', lessonId: 's1', present: false, source: 'manual' },
+  ];
+  assert.equal(attendanceStatus(marks, 'qr', 's1').state, 'qr');
+  assert.equal(attendanceStatus(marks, 'manual', 's1').label, 'Отмечен вручную');
+  assert.equal(attendanceStatus(marks, 'removed', 's1').state, 'removed');
+  assert.equal(attendanceStatus(marks, 'qr', 's2').state, 'missing');
+  assert.equal(attendanceStatus(marks, 'unknown', 's1').label, 'Нет отметки по QR');
+});
+
+test('студенты сгруппированы по своей команде, нераспределённые идут отдельно', () => {
+  const groups = groupByTeam([
+    { name: 'Яна Орлова', teamName: 'Маяк', teamKey: 'first' },
+    { name: 'Анна Соколова', teamName: 'Маяк', teamKey: 'first' },
+    { name: 'Илья Миронов', teamName: 'Маяк', teamKey: 'second' },
+    { name: 'Дарья Лебедева', teamName: null },
+  ]);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(groups.find(group => group.key === 'first').rows.map(row => row.name), ['Анна Соколова', 'Яна Орлова']);
+  assert.equal(groups.find(group => group.key === 'second').rows.length, 1);
+  assert.equal(groups.at(-1).name, 'Без команды');
+});
 
 function marksFor(total, weights) {
   return Array.from({ length: 1 << weights.length }, (_, pattern) =>
