@@ -2,6 +2,9 @@ import { DEFENSE_CHECKS, DEFENSE_MINIMUM, SPRINTS, STAGES, STAGE_BY_ID, THRESHOL
 
 export function teamPoints(criteria) {
   if (!criteria) return null;
+  if (criteria.kind === 'rubric') {
+    return criteria.levels.includes(null) ? null : criteria.levels.reduce((sum, n) => sum + n, 0);
+  }
   if (criteria.kind === 'sprint') {
     if (criteria.responses === null) return null;
     return criteria.responses + Number(criteria.responses > 0 && criteria.conclusion);

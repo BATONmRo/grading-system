@@ -1,8 +1,10 @@
+const base = import.meta.url.startsWith('file:') ? '/api' : new URL('../../api', import.meta.url).pathname;
+
 export async function request(path, data) {
   let response;
   let body;
   try {
-    response = await fetch('/api' + path, {
+    response = await fetch(base + path, {
       method: data === undefined ? 'GET' : 'POST',
       credentials: 'same-origin', cache: 'no-store',
       headers: data === undefined ? {} : { 'Content-Type': 'application/json', 'X-Grading-Request': '1' },

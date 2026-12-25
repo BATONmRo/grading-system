@@ -2,7 +2,7 @@ import { request } from '../platform/local.js';
 import { button, confirmAction, element as el, feedback, formatTime } from './dom.js';
 import { attendanceStatus } from './attendance-status.js';
 
-export function mountAttendance(container, { onError, onStudentsChanged }) {
+export function mountAttendance(container, { onError, onStudentsChanged, lessonId }) {
   let active = true;
   let busy = false;
   let records = [];
@@ -114,6 +114,7 @@ export function mountAttendance(container, { onError, onStudentsChanged }) {
     const lessons = await request('/admin/lessons');
     if (!active) return;
     lesson.replaceChildren(...lessons.map(item => el('option', { value: item.id }, item.title)));
+    if (lessonId) lesson.value = lessonId;
     await load();
   });
   const countdownTimer = setInterval(updateCountdown, 1000);

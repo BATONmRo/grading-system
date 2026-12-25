@@ -27,7 +27,7 @@ export function setStageMembers(card, ids, journal) {
     .flatMap(stage => stage.personal);
   return {
     ...card, memberIds: ids,
-    personal: card.criteria.kind === 'sprint' ? ids.map(studentId => {
+    personal: ['sprint', 'rubric'].includes(card.criteria.kind) ? ids.map(studentId => {
       const current = card.personal.find(item => item.studentId === studentId);
       const prior = personal.find(item => item.studentId === studentId);
       return { ...(current ?? prior ?? { studentId, score: null, absent: false }) };

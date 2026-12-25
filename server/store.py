@@ -24,6 +24,7 @@ MESSAGES = {
     'FORBIDDEN': 'Недостаточно прав для этой операции.',
     'CONFLICT': 'Журнал уже изменился. Обновите данные и повторите правку.',
     'EXPIRED': 'Ссылка истекла или уже использована. Запросите новую.',
+    'UNAVAILABLE': 'Не удалось проверить доступ в SITMO. Попробуйте ещё раз.',
     'NOT_FOUND': 'Запись не найдена.',
 }
 
@@ -33,7 +34,7 @@ class AppError(Exception):
         super().__init__(message or MESSAGES[code])
         self.code = code
         self.status = {'UNAUTHORIZED': 401, 'FORBIDDEN': 403, 'NOT_FOUND': 404,
-                       'CONFLICT': 409, 'EXPIRED': 410}.get(code, 400)
+                       'CONFLICT': 409, 'EXPIRED': 410, 'UNAVAILABLE': 503}.get(code, 400)
 
 
 def require(value, message=None):
@@ -269,7 +270,20 @@ class Store:
                              teamKey=digest(team['id']) if team else None, stages=stages))
         return dict(updatedAt=updated, rows=rows)
 
-    def save_stages(self, data):
+    def _sprint(self, c):
+        r, conclusion = c.get('responses'), c.get('conclusion')
+        require('responses' in c and c.get('kind') == 'sprint')
+        require(r is None or (type(r) is int and 0 <= r <= 5))
+        require(type(conclusion) is bool and not (not r and conclusion))
+        return dict(kind='sprint', responses=r, conclusion=conclusion)
+
+    def _initial_members(self, members, team):
+        require(members and set(members) == set(team['memberIds']))
+
+    def _before_stage_write(self, db, actor, data, existing, batch):
+        """Course deployments validate publications and record changes in this transaction."""
+
+    def save_stages(self, data, actor=None):
         require(type(data.get('expectedVersion')) is int)
         changes = data.get('stages')
         require(isinstance(changes, list) and 1 <= len(changes) <= 1000)
@@ -289,15 +303,11 @@ class Store:
                 require(isinstance(ids, list) and len(ids) <= 3 and all(isinstance(i, str) for i in ids))
                 require(len(set(ids)) == len(ids) and set(ids) <= known)
                 if key not in existing:
-                    require(ids and set(ids) == set(teams[key[0]]['memberIds']))
+                    self._initial_members(ids, teams[key[0]])
                 c, p = s.get('criteria'), s.get('personal')
                 require(isinstance(c, dict) and isinstance(p, list))
                 if key[1].startswith('s'):
-                    r, conclusion = c.get('responses'), c.get('conclusion')
-                    require('responses' in c and c.get('kind') == 'sprint')
-                    require(r is None or (type(r) is int and 0 <= r <= 5))
-                    require(type(conclusion) is bool and not (not r and conclusion))
-                    c = dict(kind='sprint', responses=r, conclusion=conclusion)
+                    c = self._sprint(c)
                     require(len(p) == len(ids) and all(isinstance(v, dict) for v in p))
                     require(all(isinstance(v.get('studentId'), str) for v in p))
                     require({v['studentId'] for v in p} == set(ids))
@@ -320,6 +330,7 @@ class Store:
                     key = (s['stageId'], student_id)
                     require(key not in seen, 'Студент уже оценён в другой команде на этом этапе.')
                     seen.add(key)
+            self._before_stage_write(db, actor, data, existing, batch)
             for key, s in batch.items():
                 db.execute('DELETE FROM stage WHERE team_id=? AND stage_id=?', key)
                 if s['memberIds']:

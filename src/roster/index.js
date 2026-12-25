@@ -56,6 +56,28 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
   function renderImport() {
     const panel = node(document, 'section');
     panel.className = 'roster-panel';
+    if (api.dashboardRoster) {
+      panel.append(node(document, 'h3', 'Участники SITMO AI'),
+        node(document, 'p', 'Студенты также могут выбрать команду при первой отметке по QR.'));
+      if (!preview) panel.append(button(document, 'Добавить из SITMO', 'dashboard-preview'));
+      else {
+        const list = node(document, 'fieldset');
+        list.append(node(document, 'legend', preview.length ? 'Кого добавить в журнал' : 'Все участники уже в журнале'));
+        for (const person of preview) {
+          const label = node(document, 'label');
+          const input = node(document, 'input');
+          input.type = 'checkbox';
+          input.name = 'sitmo-user';
+          input.value = person.id;
+          label.append(input, document.createTextNode(person.name));
+          list.append(label);
+        }
+        panel.append(list);
+        if (preview.length) panel.append(button(document, 'Добавить выбранных', 'dashboard-add'));
+        panel.append(button(document, 'Отмена', 'cancel-import'));
+      }
+      return panel;
+    }
     const label = node(document, 'label', 'Загрузить список студентов (CSV)');
     const file = node(document, 'input');
     file.type = 'file';
@@ -88,7 +110,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
     panel.className = 'roster-panel';
     panel.append(node(document, 'h3', 'Список студентов'));
     if (!journal.students.length) {
-      panel.append(node(document, 'p', 'Загрузите CSV со списком студентов.'));
+      panel.append(node(document, 'p', api.dashboardRoster ? 'Студентов пока нет.' : 'Загрузите CSV со списком студентов.'));
       return panel;
     }
 
@@ -114,6 +136,7 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
         nickname.maxLength = 33;
         nickname.value = student.nickname ?? '';
         nicknameLabel.append(nickname);
+        nicknameLabel.hidden = Boolean(api.dashboardRoster);
         const save = node(document, 'button', 'Сохранить данные');
         save.type = 'submit';
         label.append(input);
@@ -263,6 +286,17 @@ export function mountRosterWithPlatform(container, { onChange, onError }, api) {
     if (!target || busy) return;
     const { action, id } = target.dataset;
     if (action === 'reload') return reload();
+    if (action === 'dashboard-preview') return run(api.dashboardRoster, users => {
+      const known = new Set(journal.students.map(s => s.externalId));
+      preview = users.filter(user => !known.has('sitmo:' + user.id));
+      render();
+      report();
+    });
+    if (action === 'dashboard-add') {
+      const ids = Array.from(root.querySelectorAll('[name="sitmo-user"]:checked'), input => Number(input.value));
+      if (!ids.length) return report('Выберите студентов.', true);
+      return commit(() => api.importStudents({ expectedVersion: journal.version, ids }), 'Студенты добавлены.');
+    }
     if (action === 'import') {
       if (!preview?.rows.length || preview.errors.length) return;
       const students = preview.rows.map(({ externalId, name }) => ({ externalId, name }));

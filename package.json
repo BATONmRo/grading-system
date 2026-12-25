@@ -5,6 +5,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test tests/ui/grading.test.mjs tests/platform/platform.test.mjs",
+    "test:classroom": "node tests/server/classroom.mjs",
     "test:browser": "node tests/server/browser.mjs",
     "test:ui": "node tests/ui/browser.mjs"
   },

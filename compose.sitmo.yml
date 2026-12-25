@@ -1,0 +1,29 @@
+name: sitmo-course
+services:
+  journal:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://sitmo.ambi.ru/dashboard/course
+      SITMO_DASHBOARD: http://bot:3090/dashboard
+      DATABASE_PATH: /app/data/course.sqlite3
+    ports: ["127.0.0.1:3091:8000"]
+    volumes: ["journal:/app/data"]
+    networks: [default, dashboard]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 384m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      start_period: 5s
+      retries: 3
+volumes:
+  journal:
+networks:
+  dashboard:
+    external: true
+    name: sitmo_backend

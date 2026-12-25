@@ -5,6 +5,7 @@ import mimetypes
 import re
 from http.cookies import SimpleCookie
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import qrcode
 import qrcode.image.svg
@@ -26,10 +27,16 @@ def qr_svg(value):
 
 
 class Application:
-    def __init__(self, store, public_url='http://localhost:8000'):
+    def __init__(self, store, public_url='http://localhost:8000', dashboard=None):
+        self.dashboard = dashboard
         self.store = store
         self.public_url = public_url.rstrip('/')
         self.secure = self.public_url.startswith('https://')
+
+    @property
+    def origin(self):
+        url = urlsplit(self.public_url)
+        return f'{url.scheme}://{url.netloc}'
 
     def cookie(self, name, value, max_age=7 * 86400):
         return ('Set-Cookie', f'{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}'
@@ -72,6 +79,8 @@ class Application:
         if method not in ('GET', 'HEAD'):
             return 405, 'text/plain', b'Method not allowed'
         relative = path.lstrip('/') or 'index.html'
+        if self.dashboard and relative in STATIC_HTML:
+            return 200, 'text/html', (ROOT / 'course.html').read_bytes()
         target = (ROOT / relative).resolve()
         allowed = (relative in STATIC_HTML or
                    (target.is_relative_to(ROOT / 'assets') and target.suffix in ('.css', '.svg', '.png')) or
@@ -90,13 +99,20 @@ class Application:
             cookies.load(env.get('HTTP_COOKIE', ''))
         except Exception:
             pass
+        key = (method, path)
+        if key == ('GET', '/api/health'):
+            return 200, 'application/json', dict(ok=True), []
         session_token = cookies['grading_session'].value if 'grading_session' in cookies else None
-        session = self.store.session(session_token)
+        if self.dashboard:
+            token = cookies['sitmo_dash_session'].value if 'sitmo_dash_session' in cookies else None
+            session = self.dashboard.identity(token)
+        else:
+            session = self.store.session(session_token)
         data, extra = {}, []
         if method == 'POST':
             if env.get('HTTP_X_GRADING_REQUEST') != '1' or env.get('CONTENT_TYPE', '').split(';')[0] != 'application/json':
                 raise AppError('FORBIDDEN')
-            if env.get('HTTP_ORIGIN') and env['HTTP_ORIGIN'] != self.public_url:
+            if env.get('HTTP_ORIGIN') and env['HTTP_ORIGIN'] != self.origin:
                 raise AppError('FORBIDDEN', 'Адрес страницы не совпадает с PUBLIC_URL сервера.')
             try:
                 length = int(env.get('CONTENT_LENGTH') or 0)
@@ -106,13 +122,26 @@ class Application:
             except (ValueError, UnicodeError):
                 raise AppError() from None
 
-        key = (method, path)
-        if key == ('GET', '/api/session'):
+        if self.dashboard and not path.startswith('/api/admin/'):
+            if key == ('GET', '/api/session'):
+                result = dict(role=session['role'], name=session['name'])
+            elif session['role'] != 'student':
+                raise AppError('FORBIDDEN')
+            elif key == ('GET', '/api/progress'):
+                result = self.store.personal(session)
+            elif key == ('POST', '/api/qr/preview'):
+                preview = self.store.qr_preview(data.get('token'))
+                result = dict(lessonId=preview['lessonId'], expiresAt=preview['expiresAt'])
+            elif key == ('POST', '/api/qr/register'):
+                result = self.store.enroll(session, data)
+            elif key == ('POST', '/api/submit'):
+                result = self.store.submit(session, data)
+            else:
+                raise AppError('NOT_FOUND')
+        elif key == ('GET', '/api/session'):
             result = session
         elif key == ('GET', '/api/progress'):
             result = self.store.progress()
-        elif key == ('GET', '/api/health'):
-            result = dict(ok=True)
         elif key == ('POST', '/api/login'):
             self.store.rate_limit('login:' + env.get('REMOTE_ADDR', 'local'))
             token = self.store.login(data.get('login'), data.get('password'))
@@ -139,13 +168,22 @@ class Application:
             elif key == ('GET', '/api/admin/attendance-marks'):
                 result = self.store.attendance_marks()
             elif key == ('POST', '/api/admin/students'):
-                result = self.store.import_students(data)
+                if self.dashboard:
+                    result = self.store.import_dashboard(data, self.dashboard.roster(token))
+                else:
+                    result = self.store.import_students(data)
+            elif self.dashboard and key == ('GET', '/api/admin/roster'):
+                result = self.dashboard.roster(token)
+            elif self.dashboard and key == ('GET', '/api/admin/history'):
+                result = self.store.history()
+            elif self.dashboard and key == ('POST', '/api/admin/publish'):
+                result = self.store.publish(session, data)
             elif key == ('POST', '/api/admin/student'):
                 result = self.store.update_student(data)
             elif key == ('POST', '/api/admin/team'):
                 result = self.store.save_team(data)
             elif key == ('POST', '/api/admin/stages'):
-                result = self.store.save_stages(data)
+                result = self.store.save_stages(data, session)
             elif key == ('GET', '/api/admin/attendance'):
                 result = self.store.attendance_list()
             elif key == ('POST', '/api/admin/attendance'):

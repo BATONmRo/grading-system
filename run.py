@@ -39,8 +39,15 @@ def main():
     parser.add_argument('--port', type=int, default=int(os.getenv('PORT', '8000')))
     args = parser.parse_args()
     from server.store import Store, AppError, PASSWORD_MIN_LENGTH
-    store = Store(os.getenv('DATABASE_PATH', str(ROOT / 'data' / 'grading.sqlite3')))
-    if args.init or not store.has_admin():
+    from server.classroom import Classroom
+    from server.dashboard import Dashboard
+    base = os.getenv('SITMO_DASHBOARD')
+    dashboard = Dashboard(base) if base else None
+    if dashboard and args.init:
+        parser.error('В режиме SITMO доступом управляет дашборд.')
+    storage = Classroom if dashboard else Store
+    store = storage(os.getenv('DATABASE_PATH', str(ROOT / 'data' / ('course.sqlite3' if dashboard else 'grading.sqlite3'))))
+    if not dashboard and (args.init or not store.has_admin()):
         if not args.init and not os.isatty(0):
             parser.error('Сначала создайте преподавателя: python run.py --init')
         login = input('Логин преподавателя [admin]: ').strip() or 'admin'
@@ -57,10 +64,10 @@ def main():
     from server.app import Application
     public = os.getenv('PUBLIC_URL', f'http://localhost:{args.port}').rstrip('/')
     url = urlsplit(public)
-    if url.scheme not in ('http', 'https') or not url.netloc or url.path or url.query or url.fragment or url.username:
+    if url.scheme not in ('http', 'https') or not url.netloc or (url.path and not dashboard) or url.query or url.fragment or url.username:
         parser.error('PUBLIC_URL должен иметь вид http://localhost:8000 или https://course.example.org без пути.')
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
-    app = Application(store, public)
+    app = Application(store, public, dashboard=dashboard)
     with make_server(args.host, args.port, app, server_class=ThreadedServer, handler_class=QuietHandler) as server:
         pid_path = Path(store.path).resolve().parent / 'server.pid'
         pid_path.write_text(str(os.getpid()), encoding='ascii')
